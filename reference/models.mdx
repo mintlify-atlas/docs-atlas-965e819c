@@ -1,0 +1,366 @@
+---
+title: "Model class reference"
+description: "API reference for mini-swe-agent model classes. Documents LitellmModel, response and text-based variants, OpenRouter, Portkey, Requesty, and get_model()."
+---
+
+Model classes are responsible for formatting messages, calling the LLM API, parsing tool calls from the response, and reporting cost. Every model follows the same interface: a `query(messages) -> dict` method that returns a message dict with an `"extra"` key containing parsed actions, cost, and the raw API response.
+
+The recommended entry point is the `get_model()` helper, which selects the right class and applies sensible defaults (such as automatic cache control for Anthropic models). You can also instantiate any model class directly for full control.
+
+---
+
+## `get_model()`
+
+```python
+from minisweagent.models import get_model
+
+model = get_model("anthropic/claude-opus-4-5")
+```
+
+`get_model(input_model_name, config)` resolves the model name and class with the following precedence:
+
+1. `input_model_name` argument (if provided)
+2. `model_name` key inside `config` dict
+3. `MSWEA_MODEL_NAME` environment variable
+4. Raises `ValueError` if none of the above are set
+
+The model class is selected via `get_model_class(model_name, model_class)`:
+
+- If `config["model_class"]` is set (either a shortcut key such as `"litellm_response"` or a full dotted import path), that class is used.
+- Otherwise, `LitellmModel` is used as the default.
+
+After selecting the class, `get_model()` automatically sets `set_cache_control: "default_end"` for any model whose name contains `anthropic`, `sonnet`, `opus`, or `claude`, unless `set_cache_control` is already present in the config.
+
+**Model class shortcut keys**
+
+| Shortcut | Class |
+|----------|-------|
+| `litellm` | `LitellmModel` |
+| `litellm_textbased` | `LitellmTextbasedModel` |
+| `litellm_response` | `LitellmResponseModel` |
+| `openrouter` | `OpenRouterModel` |
+| `openrouter_textbased` | `OpenRouterTextbasedModel` |
+| `openrouter_response` | `OpenRouterResponseModel` |
+| `portkey` | `PortkeyModel` |
+| `portkey_response` | `PortkeyResponseAPIModel` |
+| `requesty` | `RequestyModel` |
+
+---
+
+## LitellmModel
+
+The primary model class. Uses [LiteLLM](https://github.com/BerriAI/litellm) to call any supported provider with native tool calling (the `bash` tool is passed via the `tools` parameter).
+
+```python
+from minisweagent.models.litellm_model import LitellmModel
+```
+
+<ParamField path="model_name" type="str" required>
+  LiteLLM model identifier. Include the provider prefix for unambiguous routing,
+  e.g. `anthropic/claude-opus-4-5-20250929` or `openai/gpt-4o`.
+</ParamField>
+
+<ParamField path="model_kwargs" type="dict" default="{}">
+  Additional keyword arguments forwarded verbatim to `litellm.completion()`.
+  Use this to pass `temperature`, `max_tokens`, `reasoning_effort`, and
+  any other provider-specific parameters.
+</ParamField>
+
+<ParamField path="litellm_model_registry" type="Path | str | None" default="None">
+  Path to a JSON file containing a LiteLLM model registry, used to register
+  custom or local models for cost tracking. Defaults to the
+  `LITELLM_MODEL_REGISTRY_PATH` environment variable.
+</ParamField>
+
+<ParamField path="set_cache_control" type='"default_end" | None' default="None">
+  When set to `"default_end"`, adds Anthropic-compatible `cache_control`
+  markers to the last eligible message in each request. Set automatically
+  by `get_model()` for Anthropic model names.
+</ParamField>
+
+<ParamField path="cost_tracking" type='"default" | "ignore_errors"' default='"default"'>
+  How to handle cost calculation errors. `"default"` raises a `RuntimeError`
+  when cost cannot be determined (e.g. an unregistered local model).
+  `"ignore_errors"` silently sets cost to `0.0`. Override globally with the
+  `MSWEA_COST_TRACKING` environment variable.
+</ParamField>
+
+<ParamField path="format_error_template" type="str" default='"{{ error }}"'>
+  Jinja2 template rendered when the model response cannot be parsed (e.g. no
+  tool call found). The result is fed back to the model as an error message.
+</ParamField>
+
+<ParamField path="observation_template" type="str">
+  Jinja2 template used to format the output of each executed command before
+  it is returned to the model. Has access to `output.output`,
+  `output.returncode`, and `output.exception_info`.
+</ParamField>
+
+<ParamField path="multimodal_regex" type="str" default='""'>
+  Regular expression used to extract multimodal content (images, etc.) from
+  message text. An empty string disables multimodal processing.
+</ParamField>
+
+**Example**
+
+```python
+from minisweagent.models.litellm_model import LitellmModel
+
+model = LitellmModel(
+    model_name="anthropic/claude-opus-4-5-20250929",
+    model_kwargs={"temperature": 0.0, "max_tokens": 8192},
+    cost_tracking="ignore_errors",
+)
+```
+
+---
+
+## LitellmResponseModel
+
+Targets the `/responses` endpoint (OpenAI Responses API) via `litellm.responses()` instead of `litellm.completion()`. Useful for models that expose extended thinking or stateless conversation APIs. Inherits all config fields from `LitellmModel`.
+
+```python
+from minisweagent.models.litellm_response_model import LitellmResponseModel
+```
+
+The key behavioural difference from `LitellmModel` is in message preparation: response objects (messages with `"object": "response"`) are flattened into their `output` items before each API call, making every request self-contained.
+
+**Example**
+
+```python
+from minisweagent.models.litellm_response_model import LitellmResponseModel
+
+model = LitellmResponseModel(
+    model_name="openai/o3",
+    model_kwargs={"reasoning": {"effort": "high"}},
+)
+```
+
+---
+
+## LitellmTextbasedModel
+
+A text-only variant of `LitellmModel` that does **not** use tool calling. Instead it parses the bash command from the model's text output using a regular expression. Suitable for models that do not support tool use.
+
+```python
+from minisweagent.models.litellm_textbased_model import LitellmTextbasedModel
+```
+
+Inherits all `LitellmModel` config fields, plus:
+
+<ParamField path="action_regex" type="str" default='r"```mswea_bash_command\\s*\\n(.*?)\\n```"'>
+  Regular expression (with `re.DOTALL`) used to extract exactly one bash
+  command from the model's text response. The first capture group is treated
+  as the command.
+</ParamField>
+
+<ParamField path="format_error_template" type="str">
+  Override of the base default. Rendered when the number of matched actions is
+  not exactly one. Default message:
+  `"Please always provide EXACTLY ONE action in triple backticks, found {{actions|length}} actions."`
+</ParamField>
+
+**Example**
+
+```python
+from minisweagent.models.litellm_textbased_model import LitellmTextbasedModel
+
+model = LitellmTextbasedModel(
+    model_name="ollama/qwen2.5-coder:32b",
+    cost_tracking="ignore_errors",
+)
+```
+
+---
+
+## OpenRouterModel
+
+Calls the [OpenRouter](https://openrouter.ai) chat completions API directly via `requests`, bypassing LiteLLM. Uses native tool calling. Reads the API key from the `OPENROUTER_API_KEY` environment variable.
+
+```python
+from minisweagent.models.openrouter_model import OpenRouterModel
+```
+
+Shares all config fields with `LitellmModel` except `litellm_model_registry` (not present). Key fields:
+
+<ParamField path="model_name" type="str" required>
+  OpenRouter model identifier, e.g. `anthropic/claude-opus-4-5`.
+</ParamField>
+
+<ParamField path="model_kwargs" type="dict" default="{}">
+  Extra parameters merged into the JSON request body.
+</ParamField>
+
+<ParamField path="set_cache_control" type='"default_end" | None' default="None">
+  Adds Anthropic-compatible cache control markers when set to `"default_end"`.
+</ParamField>
+
+<ParamField path="cost_tracking" type='"default" | "ignore_errors"' default='"default"'>
+  Cost information is read from `response["usage"]["cost"]` returned by the
+  OpenRouter API. Free or local models may return `0`, which triggers a
+  `RuntimeError` unless set to `"ignore_errors"`.
+</ParamField>
+
+**Example**
+
+```python
+from minisweagent.models.openrouter_model import OpenRouterModel
+
+model = OpenRouterModel(model_name="anthropic/claude-opus-4-5")
+```
+
+## OpenRouterResponseModel
+
+OpenRouter variant targeting the `/responses` endpoint. Stateless — each request includes the full conversation history. Inherits config from `OpenRouterModel`.
+
+```python
+from minisweagent.models.openrouter_response_model import OpenRouterResponseModel
+```
+
+**Example**
+
+```python
+from minisweagent.models.openrouter_response_model import OpenRouterResponseModel
+
+model = OpenRouterResponseModel(model_name="openai/o3")
+```
+
+## OpenRouterTextbasedModel
+
+Text-only OpenRouter variant that parses commands with a regex instead of tool calls. Inherits config from `OpenRouterModel`, plus `action_regex` and a custom `format_error_template` (same fields as `LitellmTextbasedModel`).
+
+```python
+from minisweagent.models.openrouter_textbased_model import OpenRouterTextbasedModel
+```
+
+---
+
+## PortkeyModel
+
+Calls any LLM provider through a [Portkey](https://portkey.ai) gateway using the `portkey-ai` SDK. Requires `pip install portkey-ai`. Reads credentials from the `PORTKEY_API_KEY` (required) and `PORTKEY_VIRTUAL_KEY` (optional) environment variables.
+
+```python
+from minisweagent.models.portkey_model import PortkeyModel
+```
+
+<ParamField path="model_name" type="str" required>
+  Model identifier passed to the Portkey API.
+</ParamField>
+
+<ParamField path="provider" type="str" default='""'>
+  LLM provider name (e.g. `"openai"`, `"anthropic"`, `"google"`). Required by
+  Portkey when not using a virtual key. Auto-detected from `model_name` when
+  left empty.
+</ParamField>
+
+<ParamField path="model_kwargs" type="dict" default="{}">
+  Extra parameters forwarded to the chat completions request.
+</ParamField>
+
+<ParamField path="litellm_model_registry" type="Path | str | None" default="None">
+  Path to a LiteLLM model registry JSON file used for cost calculation.
+</ParamField>
+
+<ParamField path="litellm_model_name_override" type="str" default='""'>
+  Override the model name used when calculating cost via LiteLLM. Useful when
+  the Portkey model name differs from the LiteLLM name.
+</ParamField>
+
+<ParamField path="set_cache_control" type='"default_end" | None' default="None">
+  Adds Anthropic-compatible cache control markers.
+</ParamField>
+
+<ParamField path="cost_tracking" type='"default" | "ignore_errors"' default='"default"'>
+  Cost tracking behaviour.
+</ParamField>
+
+**Example**
+
+```python
+from minisweagent.models.portkey_model import PortkeyModel
+
+model = PortkeyModel(
+    model_name="claude-opus-4-5-20250929",
+    provider="anthropic",
+)
+```
+
+## PortkeyResponseAPIModel
+
+Portkey variant that targets the Responses API endpoint via `client.responses.create`. Stateless — full history is sent with every request. Requires `pip install portkey-ai`.
+
+```python
+from minisweagent.models.portkey_response_model import PortkeyResponseAPIModel
+```
+
+Config fields are the same as `PortkeyModel` (without `provider` and `set_cache_control`, which are not present in `PortkeyResponseAPIModelConfig`).
+
+**Example**
+
+```python
+from minisweagent.models.portkey_response_model import PortkeyResponseAPIModel
+
+model = PortkeyResponseAPIModel(model_name="gpt-4o", cost_tracking="ignore_errors")
+```
+
+---
+
+## RequestyModel
+
+Calls the [Requesty](https://requesty.ai) router API directly via `requests`. Uses native tool calling. Reads the API key from the `REQUESTY_API_KEY` environment variable.
+
+```python
+from minisweagent.models.requesty_model import RequestyModel
+```
+
+<ParamField path="model_name" type="str" required>
+  Requesty model identifier.
+</ParamField>
+
+<ParamField path="model_kwargs" type="dict" default="{}">
+  Extra parameters merged into the JSON request body.
+</ParamField>
+
+<ParamField path="set_cache_control" type='"default_end" | None' default="None">
+  Adds Anthropic-compatible cache control markers when set.
+</ParamField>
+
+<ParamField path="format_error_template" type="str" default='"{{ error }}"'>
+  Template rendered on action parse failures.
+</ParamField>
+
+<ParamField path="observation_template" type="str">
+  Template for formatting command output returned to the model.
+</ParamField>
+
+<ParamField path="multimodal_regex" type="str" default='""'>
+  Regex for multimodal content extraction. Empty string disables it.
+</ParamField>
+
+**Note:** `RequestyModel` always requires a non-zero cost value from the API response. There is no `cost_tracking` field; a missing cost always raises `RequestyAPIError`.
+
+**Example**
+
+```python
+from minisweagent.models.requesty_model import RequestyModel
+
+model = RequestyModel(model_name="anthropic/claude-opus-4-5")
+```
+
+---
+
+## Global model statistics
+
+`minisweagent.models` maintains a process-level `GLOBAL_MODEL_STATS` tracker that accumulates cost and call count across all model instances. You can set hard limits via environment variables:
+
+| Variable | Effect |
+|----------|--------|
+| `MSWEA_GLOBAL_COST_LIMIT` | Raise `RuntimeError` when total accumulated cost exceeds this value (USD, float). `0` disables. |
+| `MSWEA_GLOBAL_CALL_LIMIT` | Raise `RuntimeError` when total API call count exceeds this value (int). `0` disables. |
+
+```python
+from minisweagent.models import GLOBAL_MODEL_STATS
+
+print(f"Total cost: ${GLOBAL_MODEL_STATS.cost:.4f}")
+print(f"Total calls: {GLOBAL_MODEL_STATS.n_calls}")
+```

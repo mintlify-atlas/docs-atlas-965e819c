@@ -1,0 +1,85 @@
+---
+title: "mini-swe-agent: Minimal AI coding agent"
+description: "mini-swe-agent is a ~100-line Python AI agent that solves GitHub issues and assists in the command line, scoring >74% on SWE-bench verified."
+---
+
+mini-swe-agent is a radically simple AI software engineering agent built by the Princeton & Stanford team behind [SWE-bench](https://swebench.com) and [SWE-agent](https://swe-agent.com). It uses only bash — no custom tools, no giant monorepo — yet scores **>74% on SWE-bench verified**, making it one of the most capable and accessible coding agents available.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install mini-swe-agent and run your first task in minutes
+  </Card>
+  <Card title="CLI reference" icon="terminal" href="/usage/cli">
+    Learn all commands and modes of the `mini` interactive CLI
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/usage/configuration">
+    Customize agent behavior with YAML config files
+  </Card>
+  <Card title="Python bindings" icon="python" href="/advanced/python-bindings">
+    Embed mini-swe-agent in your own Python code
+  </Card>
+</CardGroup>
+
+## Why mini-swe-agent?
+
+Most coding agents are either overfitted research artifacts or UI-heavy frontend products. mini-swe-agent takes a different approach: it is small enough to understand at a glance, yet powerful enough for real-world use.
+
+<CardGroup cols={3}>
+  <Card title="Minimal" icon="minimize">
+    ~100 lines for the core agent class. No tool-calling interface — just bash.
+  </Card>
+  <Card title="Performant" icon="chart-line">
+    >74% on SWE-bench verified with Gemini 2.5 Pro. Starts faster than Claude Code.
+  </Card>
+  <Card title="Flexible" icon="puzzle-piece">
+    Runs locally, in Docker, Singularity, Bubblewrap, Modal, and more.
+  </Card>
+  <Card title="Compatible" icon="plug">
+    Supports every model via litellm, OpenRouter, Portkey, and Requesty.
+  </Card>
+  <Card title="Hackable" icon="code">
+    Subclass agents, environments, and models to build your own variant.
+  </Card>
+  <Card title="Debuggable" icon="bug">
+    Linear message history means trajectories are exactly what the LM sees.
+  </Card>
+</CardGroup>
+
+## Get started
+
+<Steps>
+  <Step title="Install mini-swe-agent">
+    ```bash
+    pip install mini-swe-agent
+    ```
+  </Step>
+  <Step title="Configure your model">
+    ```bash
+    mini-extra config setup
+    ```
+  </Step>
+  <Step title="Run the CLI">
+    ```bash
+    mini
+    ```
+  </Step>
+</Steps>
+
+See the [quickstart guide](/quickstart) for all installation options, including `uvx` and `pipx` for isolated environments.
+
+## Explore
+
+<CardGroup cols={2}>
+  <Card title="Environments" icon="server" href="/usage/environments">
+    Run in Docker, Singularity, Bubblewrap, Modal, and ConTree
+  </Card>
+  <Card title="SWE-bench evaluation" icon="flask" href="/usage/swebench">
+    Batch-evaluate on SWE-bench verified and other benchmarks
+  </Card>
+  <Card title="Extend mini" icon="wrench" href="/advanced/extending">
+    Build custom agents, environments, and models
+  </Card>
+  <Card title="FAQ" icon="circle-question" href="/faq">
+    Answers to common questions about mini-swe-agent
+  </Card>
+</CardGroup>

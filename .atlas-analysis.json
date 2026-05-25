@@ -1,0 +1,96 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "mini-swe-agent",
+  "projectDescription": "A radically minimal AI software engineering agent that solves GitHub issues and assists in the command line using only bash, scoring >74% on SWE-bench verified.",
+  "theme": "luma",
+  "primaryColor": "#E91E8C",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "models"
+            ]
+          },
+          {
+            "group": "Usage",
+            "pages": [
+              "usage/cli",
+              "usage/configuration",
+              "usage/environments",
+              "usage/output-and-trajectories"
+            ]
+          },
+          {
+            "group": "Batch & Benchmarks",
+            "pages": [
+              "usage/swebench",
+              "usage/programbench"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/python-bindings",
+              "advanced/extending",
+              "advanced/control-flow",
+              "advanced/v2-migration"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/agents",
+              "reference/environments",
+              "reference/models",
+              "faq"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "~100-line agent class with no tools beyond bash",
+    "Scores >74% on SWE-bench verified benchmark",
+    "Interactive CLI (mini) with confirm/yolo/human modes",
+    "Multiple execution environments: local, Docker, Singularity, Bubblewrap, Modal, ConTree",
+    "Supports all LLM providers via litellm, OpenRouter, and Portkey",
+    "Linear message history — great for debugging and fine-tuning",
+    "Batch inference for large-scale SWE-bench evaluation",
+    "Python bindings for programmatic use and customization",
+    "YAML-based configuration with Jinja2 templating",
+    "Trajectory inspector (textual TUI) for browsing agent runs"
+  ],
+  "publicApiSurface": [
+    "mini (CLI entry point)",
+    "mini-swe-agent (CLI alias)",
+    "mini-extra (utility CLI)",
+    "DefaultAgent.run(task: str) -> dict",
+    "DefaultAgent.step() -> list[dict]",
+    "DefaultAgent.query() -> dict",
+    "DefaultAgent.execute_actions(message: dict) -> list[dict]",
+    "DefaultAgent.save(path: Path | None) -> dict",
+    "AgentConfig (pydantic model)",
+    "LocalEnvironment",
+    "DockerEnvironment",
+    "SingularityEnvironment",
+    "BubblewrapEnvironment",
+    "ContreeEnvironment",
+    "SwerexDockerEnvironment",
+    "SwerexModalEnvironment",
+    "LitellmModel",
+    "LitellmResponseModel",
+    "LitellmTextbasedModel",
+    "OpenRouterModel",
+    "PortkeyModel",
+    "get_model(input_model_name: str)"
+  ]
+}

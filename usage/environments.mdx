@@ -1,0 +1,186 @@
+---
+title: "Execution environments for mini-swe-agent"
+description: "Run mini-swe-agent locally or in isolated containers. Supports Docker, Singularity/Apptainer, Bubblewrap, Modal, and ConTree backends."
+---
+
+An environment is the backend that actually executes the commands proposed by the agent. mini-swe-agent supports several environment backends ranging from direct local execution to fully isolated containers running in the cloud.
+
+Choosing the right environment depends on your use case. For exploratory local development, the default `local` environment is the simplest. For running benchmarks or untrusted code, container-based environments provide isolation that protects your host machine.
+
+## Available environments
+
+<CardGroup cols={2}>
+  <Card title="local" icon="laptop">
+    Default. Runs commands directly on your machine using `subprocess.run`. No isolation.
+  </Card>
+  <Card title="docker" icon="docker">
+    Runs commands inside a Docker container via `docker exec`. Good for SWE-bench and reproducible evaluations.
+  </Card>
+  <Card title="singularity" icon="box">
+    Runs commands in Singularity/Apptainer containers. Preferred on HPC clusters where Docker is unavailable.
+  </Card>
+  <Card title="bubblewrap" icon="shield">
+    Linux-only lightweight unprivileged sandboxing via bubblewrap. Experimental.
+  </Card>
+  <Card title="swerex_docker" icon="cube">
+    Docker execution routed through the SWE-ReX runtime layer.
+  </Card>
+  <Card title="swerex_modal" icon="cloud">
+    Modal cloud execution through SWE-ReX. Useful for running agents at scale with remote compute.
+  </Card>
+  <Card title="contree" icon="tree">
+    ConTree platform — a sandboxed execution environment built for agents with Git-like execution semantics.
+  </Card>
+</CardGroup>
+
+## Specifying an environment
+
+Pass the environment class via the CLI flag:
+
+```bash
+mini --environment-class docker
+```
+
+Or set it in your YAML config file:
+
+```yaml
+environment:
+  environment_class: docker
+  image: swe-agent/swe-agent:latest
+```
+
+The `--environment-class` flag and the `environment.environment_class` key accept both short names (e.g., `docker`) and full import paths (e.g., `minisweagent.environments.docker.DockerEnvironment`).
+
+## Environment details
+
+### local
+
+The `local` environment is the default when you run `mini`. It executes bash commands directly on your host machine using Python's `subprocess.run`. There is no isolation — the agent has the same access to your filesystem and network that you do.
+
+**Use when:** interactive local development, quick experiments, or tasks where you are comfortable with the agent having full access to your environment.
+
+**Prerequisites:** none.
+
+```yaml
+environment:
+  environment_class: local
+  cwd: /path/to/working/directory   # optional: working directory
+  timeout: 30                        # optional: command timeout in seconds
+```
+
+### docker
+
+The `docker` environment starts a container from a specified image and runs commands inside it via `docker exec`. The container is created at the start of the run and cleaned up afterward.
+
+**Use when:** SWE-bench evaluations, running untrusted code, or any time you want reproducible isolated execution.
+
+**Prerequisites:** Docker must be installed and running.
+
+```yaml
+environment:
+  environment_class: docker
+  image: sweagent/swe-agent:latest
+  cwd: /                            # working directory inside the container
+  timeout: 60                       # command timeout in seconds
+  run_args:                         # extra args passed to docker run
+    - "--rm"
+    - "--memory=4g"
+```
+
+<Note>
+The Docker executable path defaults to `docker`. Override it with the `MSWEA_DOCKER_EXECUTABLE` environment variable if you use Podman or a custom Docker path.
+</Note>
+
+### singularity
+
+The `singularity` environment runs commands in [Singularity/Apptainer](https://apptainer.org/) containers. It mirrors the Docker environment but uses the Singularity runtime instead.
+
+**Use when:** HPC clusters and environments where Docker is not available due to privilege requirements.
+
+**Prerequisites:** Singularity or Apptainer must be installed.
+
+```yaml
+environment:
+  environment_class: singularity
+  image: docker://sweagent/swe-agent:latest
+```
+
+<Note>
+Override the Singularity executable path with `MSWEA_SINGULARITY_EXECUTABLE` (default: `singularity`).
+</Note>
+
+### bubblewrap
+
+The `bubblewrap` environment uses [bubblewrap](https://github.com/containers/bubblewrap) for lightweight, unprivileged sandboxing on Linux. It does not require root and does not spin up a full container.
+
+**Use when:** Linux systems where you want sandboxing without Docker overhead and without root privileges.
+
+**Prerequisites:** bubblewrap (`bwrap`) must be installed. Linux only.
+
+<Warning>
+The bubblewrap environment is experimental. Behavior may change in future releases.
+</Warning>
+
+```yaml
+environment:
+  environment_class: bubblewrap
+```
+
+<Note>
+Override the bubblewrap executable path with `MSWEA_BUBBLEWRAP_EXECUTABLE` (default: `bwrap`).
+</Note>
+
+### swerex_docker
+
+The `swerex_docker` environment routes Docker execution through the [SWE-ReX](https://github.com/swe-agent/swe-rex) runtime layer. It provides an interface compatible with SWE-ReX tooling on top of a local Docker backend.
+
+**Use when:** integrating with SWE-ReX pipelines or tooling that expects the SWE-ReX interface.
+
+**Prerequisites:** SWE-ReX must be installed (`pip install swe-rex`). Docker must be available.
+
+```yaml
+environment:
+  environment_class: swerex_docker
+  image: sweagent/swe-agent:latest
+```
+
+### swerex_modal
+
+The `swerex_modal` environment executes commands on [Modal](https://modal.com) cloud infrastructure via SWE-ReX. This enables running agents at scale without managing local compute.
+
+**Use when:** large-scale evaluations, training data generation, or cloud execution where local resources are insufficient.
+
+**Prerequisites:** SWE-ReX must be installed with Modal support. A Modal account and API token are required.
+
+```yaml
+environment:
+  environment_class: swerex_modal
+  image: sweagent/swe-agent:latest
+```
+
+### contree
+
+The `contree` environment uses the [ConTree](https://contree.dev/) platform for safe sandboxed code execution. ConTree is built specifically for coding agents and supports Git-like execution semantics.
+
+**Use when:** you want a managed, agent-oriented sandbox with branching execution.
+
+**Prerequisites:** a ConTree account and API access.
+
+```yaml
+environment:
+  environment_class: contree
+```
+
+## Startup commands
+
+You can run a command inside the environment before the agent starts using `run.env_startup_command`. This is useful for setting up the workspace, installing dependencies, or configuring the environment.
+
+```yaml
+run:
+  env_startup_command: "cd /repo && git checkout {{instance_id}}"
+environment:
+  environment_class: docker
+  image: sweagent/swe-agent:latest
+```
+
+The `env_startup_command` supports Jinja2 templating with the same variables available in prompt templates, including any fields from the `run` config section.
